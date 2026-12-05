@@ -1,0 +1,77 @@
+services:
+  app:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+      target: app
+    image: restopos-app:local
+    restart: unless-stopped
+    working_dir: /var/www
+    env_file:
+      - ${APP_ENV_FILE:-.env}
+    volumes:
+      - app_storage:/var/www/storage
+      - ./docker/php/local.ini:/usr/local/etc/php/conf.d/99-local.ini:ro
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - app-network
+
+  webserver:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+      target: web
+    image: restopos-web:local
+    restart: unless-stopped
+    ports:
+      - "8008:80"
+    volumes:
+      - app_storage:/var/www/storage:ro
+    depends_on:
+      - app
+    networks:
+      - app-network
+
+  db:
+    image: mysql:8.0.17
+    command: --default-authentication-plugin=mysql_native_password
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: ${DB_DATABASE:-laravel}
+      MYSQL_ROOT_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in your .env file}
+      SERVICE_TAGS: production
+      SERVICE_NAME: mysql
+    ports:
+      - "127.0.0.1:3307:3306"
+    volumes:
+      - dbdata:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p\"$${MYSQL_ROOT_PASSWORD}\" --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    networks:
+      - app-network
+
+  adminer:
+    image: adminer:latest
+    restart: unless-stopped
+    profiles:
+      - tools
+    ports:
+      - "127.0.0.1:8080:8080"
+    networks:
+      - app-network
+
+networks:
+  app-network:
+    driver: bridge
+
+volumes:
+  dbdata:
+    driver: local
+  app_storage:
+    driver: local
